@@ -17,9 +17,8 @@ public class Config {
 
     @Bean
     public RestHighLevelClient client() {
-        ClientConfiguration clientConfiguration
-                = ClientConfiguration.builder()
-                .connectedTo("localhost:9200")
+        ClientConfiguration clientConfiguration = ClientConfiguration.builder()
+                .connectedTo("es:9200")
                 .build();
 
         return RestClients.create(clientConfiguration).rest();
