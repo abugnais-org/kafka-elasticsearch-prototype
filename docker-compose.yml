@@ -61,6 +61,7 @@ services:
       local:
         aliases:
             - es
+
 networks:
   local:
     driver: bridge
