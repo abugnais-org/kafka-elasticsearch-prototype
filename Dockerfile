@@ -1,5 +1,7 @@
-FROM openjdk:11
+FROM eclipse-temurin:17-jre-jammy
 
-COPY target/metrics.jar ./
-COPY application.yml ./
-CMD ["java", "-jar", "metrics.jar"]
+WORKDIR /app
+COPY target/metrics.jar app.jar
+
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "app.jar"]

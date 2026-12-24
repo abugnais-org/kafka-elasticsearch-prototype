@@ -1,17 +1,20 @@
 server:
   port: 8080
 
+kafka:
+  topic:
+    orders: ${ORDERS_TOPIC:orders}
+
 spring:
   kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
     consumer:
-      bootstrap-servers: kafka:9092
       group-id: metrics-consumer
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: co.gnais.metrics.serializer.OrderJsonDeserializer
     producer:
-      bootstrap-servers: kafka:9092
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: co.gnais.metrics.serializer.OrderJsonSerializer
-    topics:
-      users: users-topic
+  elasticsearch:
+    uris: ${ES_URIS:http://es:9200}

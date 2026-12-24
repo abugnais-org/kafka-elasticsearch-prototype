@@ -1,0 +1,54 @@
+package co.gnais.metrics.controller;
+
+import co.gnais.metrics.document.Order;
+import co.gnais.metrics.repository.OrderRepository;
+import co.gnais.metrics.service.OrdersProducer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.List;
+
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+public class OrdersControllerTest {
+
+    private final OrdersProducer producer = Mockito.mock(OrdersProducer.class);
+    private final OrderRepository repository = Mockito.mock(OrderRepository.class);
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders.standaloneSetup(new OrdersController(producer, repository)).build();
+    }
+
+    @Test
+    public void get_orders_returns_orders_from_repository() throws Exception {
+        when(repository.findAll()).thenReturn(List.of(new Order("id-1", 123L)));
+
+        mockMvc.perform(get("/orders/"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value("id-1"))
+                .andExpect(jsonPath("$[0].timestamp").value(123));
+    }
+
+    @Test
+    public void post_orders_produces_an_order_and_returns_it_as_accepted() throws Exception {
+        when(producer.sendOrder()).thenReturn(new Order("id-2", 456L));
+
+        mockMvc.perform(post("/orders/"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.id").value("id-2"))
+                .andExpect(jsonPath("$.timestamp").value(456));
+
+        Mockito.verify(producer).sendOrder();
+        Assertions.assertNotNull(producer);
+    }
+}

@@ -3,31 +3,37 @@ package co.gnais.metrics.controller;
 import co.gnais.metrics.document.Order;
 import co.gnais.metrics.repository.OrderRepository;
 import co.gnais.metrics.service.OrdersProducer;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
 import java.util.List;
 import java.util.concurrent.ExecutionException;
+import java.util.stream.StreamSupport;
 
 @RestController
 @RequestMapping("/orders")
 public class OrdersController {
-    @Autowired
-    private OrdersProducer ordersProducer;
 
-    @Autowired
-    private OrderRepository orderRepository;
+    private final OrdersProducer ordersProducer;
+    private final OrderRepository orderRepository;
 
-    @GetMapping("/")
-    public List<Order> index() {
-        return orderRepository.findAll();
+    public OrdersController(OrdersProducer ordersProducer, OrderRepository orderRepository) {
+        this.ordersProducer = ordersProducer;
+        this.orderRepository = orderRepository;
     }
 
-    @PostMapping("/")
-    public String produce() throws ExecutionException, InterruptedException {
-        ordersProducer.sendMessage("hello world!\n");
-        return "done";
+    @GetMapping({"", "/"})
+    public List<Order> index() {
+        return StreamSupport.stream(orderRepository.findAll().spliterator(), false).toList();
+    }
+
+    @PostMapping({"", "/"})
+    public ResponseEntity<Order> produce() throws ExecutionException, InterruptedException {
+        final var order = ordersProducer.sendOrder();
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(order);
     }
 }

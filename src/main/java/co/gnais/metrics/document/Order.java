@@ -5,6 +5,8 @@ import org.springframework.data.elasticsearch.annotations.Document;
 import org.springframework.data.elasticsearch.annotations.Field;
 import org.springframework.data.elasticsearch.annotations.FieldType;
 
+import java.util.Objects;
+
 @Document(indexName = "orders")
 public class Order {
     @Id
@@ -19,8 +21,6 @@ public class Order {
     }
 
     public Order() {
-        this.id = null;
-        this.timestamp = 0l;
     }
 
     public Long getTimestamp() {
@@ -37,5 +37,26 @@ public class Order {
 
     public void setId(String id) {
         this.id = id;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        Order order = (Order) o;
+        return Objects.equals(id, order.id) && Objects.equals(timestamp, order.timestamp);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(id, timestamp);
+    }
+
+    @Override
+    public String toString() {
+        return "Order{" +
+                "id='" + id + '\'' +
+                ", timestamp=" + timestamp +
+                '}';
     }
 }

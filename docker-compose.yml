@@ -1,71 +1,67 @@
-version: '3'
 services:
   web:
     build: .
     ports:
       - "8080:8080"
-    volumes:
-      - .:/code
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ES_URIS: http://es:9200
     depends_on:
-      - kafka
-      - zookeeper
-      - elasticsearch
-    networks:
-      local:
-        aliases:
-            - web
-  zookeeper:
-    image: wurstmeister/zookeeper
-    ports:
-      - "2181:2181"
-    hostname: zookeeper
-    networks:
-      local:
-        aliases:
-            - zookeeper
+      elasticsearch:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
   kafka:
-    image: wurstmeister/kafka
-    command: [start-kafka.sh]
+    image: confluentinc/cp-kafka:7.6.0
+    hostname: kafka
     ports:
       - "9092:9092"
-    hostname: kafka
     environment:
-      KAFKA_CREATE_TOPICS: "orders:1:1"
-      KAFKA_ADVERTISED_HOST_NAME: kafka # docker-machine ip
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_ADVERTISED_PORT: 9092
+      CLUSTER_ID: "0000000000000000000000"
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-    depends_on:
-      - "zookeeper"
-    networks:
-      local:
-        aliases:
-          - kafka
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:9092 --list"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:7.5.2
-    container_name: elasticsearch
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.0
+    hostname: es
+    ports:
+      - "9200:9200"
     environment:
-      - cluster.name=docker-cluster
-      - bootstrap.memory_lock=true
-      - discovery.type=single-node
+      discovery.type: single-node
+      "xpack.security.enabled": "false"
+      ES_JAVA_OPTS: -Xms256m -Xmx256m
     ulimits:
       memlock:
         soft: -1
         hard: -1
     volumes:
-      - esdata1:/usr/share/elasticsearch/data
-    ports:
-      - 9200:9200
-    networks:
-      local:
-        aliases:
-            - es
-
-networks:
-  local:
-    driver: bridge
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health >/dev/null"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
 
 volumes:
-  esdata1:
-    driver: local
+  esdata:
+  kafka-data:

@@ -1,26 +1,24 @@
 package co.gnais.metrics.serializer;
 
+import co.gnais.metrics.document.Order;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.kafka.common.errors.SerializationException;
 import org.apache.kafka.common.serialization.Serializer;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 
-public class OrderJsonSerializer implements Serializer {
+public class OrderJsonSerializer implements Serializer<Order> {
 
-    private Logger logger = LogManager.getLogger(this.getClass());
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     @Override
-    public byte[] serialize(String topic, Object data) {
-        byte[] retVal = null;
-        ObjectMapper objectMapper = new ObjectMapper();
-        try {
-            retVal = objectMapper.writeValueAsBytes(data);
-        } catch (Exception e) {
-            logger.error(e.getMessage());
+    public byte[] serialize(String topic, Order data) {
+        if (data == null) {
+            return null;
         }
-        return retVal;
+        try {
+            return OBJECT_MAPPER.writeValueAsBytes(data);
+        } catch (JsonProcessingException e) {
+            throw new SerializationException("Failed to serialize Order for topic " + topic, e);
+        }
     }
-
-    @Override
-    public void close() {}
 }
