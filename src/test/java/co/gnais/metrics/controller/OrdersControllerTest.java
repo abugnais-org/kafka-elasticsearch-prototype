@@ -51,4 +51,37 @@ public class OrdersControllerTest {
         Mockito.verify(producer).sendOrder();
         Assertions.assertNotNull(producer);
     }
+
+    @Test
+    public void post_orders_uses_namespaced_hash_of_idempotency_key_as_order_id() throws Exception {
+        String expectedId = OrdersController.namespacedOrderId("client-key-1");
+        when(producer.sendOrder(expectedId)).thenReturn(new Order(expectedId, 789L));
+
+        mockMvc.perform(post("/orders/").header("Idempotency-Key", "client-key-1"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.id").value(expectedId));
+
+        Mockito.verify(producer).sendOrder(expectedId);
+    }
+
+    @Test
+    public void namespaced_order_id_is_deterministic_and_namespaced() {
+        String a = OrdersController.namespacedOrderId("key-a");
+        String b = OrdersController.namespacedOrderId("key-a");
+        String c = OrdersController.namespacedOrderId("key-b");
+        Assertions.assertEquals(a, b);
+        Assertions.assertNotEquals(a, c);
+        Assertions.assertTrue(a.startsWith("idem-"));
+    }
+
+    @Test
+    public void post_orders_rejects_oversized_idempotency_key() throws Exception {
+        String tooLong = "x".repeat(513);
+
+        mockMvc.perform(post("/orders/").header("Idempotency-Key", tooLong))
+                .andExpect(status().isBadRequest());
+
+        Mockito.verify(producer, Mockito.never()).sendOrder(Mockito.anyString());
+        Mockito.verify(producer, Mockito.never()).sendOrder();
+    }
 }
