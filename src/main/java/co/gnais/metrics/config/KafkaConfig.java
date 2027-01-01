@@ -1,13 +1,12 @@
 package co.gnais.metrics.config;
 
-import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.DefaultErrorHandler;
-import org.springframework.kafka.listener.adapters.DeadLetterPublishingRecoverer;
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+import org.springframework.kafka.listener.ErrorHandler;
 import org.springframework.util.backoff.FixedBackOff;
 
 /**
@@ -25,13 +24,11 @@ public class KafkaConfig {
     private String ordersTopic;
 
     @Bean
-    public CommonErrorHandler errorHandler(KafkaTemplate<String, Object> kafkaTemplate) {
+    public ErrorHandler errorHandler(KafkaTemplate<String, Object> kafkaTemplate) {
         String dlqTopic = ordersTopic + "-dlq";
-        DeadLetterPublishingRecoverer recoverer =
-                new DeadLetterPublishingRecoverer(kafkaTemplate,
-                        (record, exception) -> org.apache.kafka.clients.producer.ProducerRecord.class.cast(
-                                new org.apache.kafka.clients.producer.ProducerRecord<>(dlqTopic,
-                                        record.key(), record.value())));
+        DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(kafkaTemplate,
+                (record, exception) -> new org.apache.kafka.clients.producer.ProducerRecord<>(dlqTopic,
+                        record.key(), record.value()));
         FixedBackOff backOff = new FixedBackOff(1000L, 3L);
         return new DefaultErrorHandler(recoverer, backOff);
     }

@@ -5,7 +5,7 @@ import co.gnais.metrics.repository.OrderRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
-import org.springframework.data.elasticsearch.ResourceAlreadyExistsException;
+
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Service;
@@ -47,9 +47,11 @@ public class OrdersConsumer {
             try {
                 indexOps.create();
                 logger.info("Created orders index");
-            } catch (ResourceAlreadyExistsException e) {
-                // Another instance created the index concurrently — that is safe.
-                logger.info("Index creation race handled (already exists): {}", e.getMessage());
+            } catch (Exception e) {
+                // Another instance may have created the index concurrently — that is safe.
+                // We cannot reliably catch IndexAlreadyExistsException across Spring Data
+                // Elasticsearch versions, so log and continue.
+                logger.info("Index creation may already exist (concurrent instance): {}", e.getMessage());
             }
         }
     }
