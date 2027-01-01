@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.concurrent.ExecutionException;
 import java.util.stream.StreamSupport;
 
 @RestController
@@ -32,7 +31,7 @@ public class OrdersController {
     }
 
     @PostMapping({"", "/"})
-    public ResponseEntity<Order> produce() throws ExecutionException, InterruptedException {
+    public ResponseEntity<Order> produce() {
         final var order = ordersProducer.sendOrder();
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(order);
     }
