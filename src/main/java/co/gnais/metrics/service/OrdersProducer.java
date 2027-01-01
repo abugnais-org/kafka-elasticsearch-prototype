@@ -28,7 +28,16 @@ public class OrdersProducer {
     }
 
     public Order sendOrder() {
-        final var order = new Order(UUID.randomUUID().toString(), System.currentTimeMillis());
+        return sendOrder(UUID.randomUUID().toString());
+    }
+
+    /**
+     * Produce an order using {@code idempotencyKey} as the order id. Callers that
+     * retry the HTTP request with the same key reuse the same document id, so the
+     * Elasticsearch {@code save} overwrites rather than duplicating the order.
+     */
+    public Order sendOrder(String idempotencyKey) {
+        final var order = new Order(idempotencyKey, System.currentTimeMillis());
         logger.info("Producing order {} to topic {}", order, topic);
         final var future = kafkaTemplate.send(topic, order);
         try {
@@ -45,9 +54,9 @@ public class OrdersProducer {
             logger.error("Timed out sending order {} to topic {} after {}s", order, topic, SEND_TIMEOUT_SECONDS, e);
             // The outcome is ambiguous: the broker may still append this record.
             // Idempotence only deduplicates internal producer retries of the same
-            // record; it does NOT deduplicate a client retry, because sendOrder()
-            // mints a new Order/UUID per request. Surface the failure (HTTP 500) and
-            // let the caller decide; cancelling cannot recall an in-flight send.
+            // record. Surface the failure (HTTP 500); a client retry is only safe
+            // when it reuses the same Idempotency-Key (same order id -> ES save
+            // overwrites). Cancelling cannot recall an in-flight send.
             future.cancel(true);
             throw new IllegalStateException("Timed out sending order to Kafka (outcome unknown)", e);
         }

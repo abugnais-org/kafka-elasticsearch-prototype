@@ -51,4 +51,15 @@ public class OrdersControllerTest {
         Mockito.verify(producer).sendOrder();
         Assertions.assertNotNull(producer);
     }
+
+    @Test
+    public void post_orders_uses_idempotency_key_header_as_order_id() throws Exception {
+        when(producer.sendOrder("client-key-1")).thenReturn(new Order("client-key-1", 789L));
+
+        mockMvc.perform(post("/orders/").header("Idempotency-Key", "client-key-1"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.id").value("client-key-1"));
+
+        Mockito.verify(producer).sendOrder("client-key-1");
+    }
 }

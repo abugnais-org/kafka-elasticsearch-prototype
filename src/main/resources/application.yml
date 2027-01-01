@@ -17,12 +17,14 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: co.gnais.metrics.serializer.OrderJsonSerializer
-      enable.idempotence: true
       retries: 3
-      # Keep delivery.timeout.ms < request.timeout.ms + linger.ms is NOT allowed; Kafka requires
-      # delivery.timeout.ms >= linger.ms + request.timeout.ms. 5000 + 0 <= 8000 is valid.
-      request.timeout.ms: 5000
-      delivery.timeout.ms: 8000
+      # libkafka properties not modelled by KafkaProperties.Producer must live under `properties`.
+      # Kafka requires delivery.timeout.ms >= linger.ms (0) + request.timeout.ms (5000); 8000 is valid
+      # and comfortably below the synchronous get timeout (15s).
+      properties:
+        enable.idempotence: true
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 8000
     listener:
       ack-mode: manual_immediate
   elasticsearch:
