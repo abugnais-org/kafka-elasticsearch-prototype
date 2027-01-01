@@ -5,10 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.support.SendResult;
 import org.springframework.stereotype.Service;
-import org.springframework.util.concurrent.ListenableFuture;
-import org.springframework.util.concurrent.ListenableFutureCallback;
 
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -46,8 +43,11 @@ public class OrdersProducer {
             throw new IllegalStateException("Failed to send order to Kafka", e);
         } catch (TimeoutException e) {
             logger.error("Timed out sending order {} to topic {} after {}s", order, topic, SEND_TIMEOUT_SECONDS, e);
+            // With idempotence enabled, a timed-out send may still have been appended.
+            // The caller cannot know whether the record was persisted; a client retry
+            // is safe because Kafka deduplicates by producer ID + sequence number.
             future.cancel(true);
-            throw new IllegalStateException("Timed out sending order to Kafka", e);
+            throw new IllegalStateException("Timed out sending order to Kafka (outcome unknown)", e);
         }
         return order;
     }

@@ -11,10 +11,16 @@ spring:
     consumer:
       group-id: metrics-consumer
       auto-offset-reset: earliest
+      enable-auto-commit: false
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: co.gnais.metrics.serializer.OrderJsonDeserializer
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: co.gnais.metrics.serializer.OrderJsonSerializer
+      enable.idempotence: true
+      retries: 3
+      delivery.timeout.ms: 10000
+    listener:
+      ack-mode: manual_immediate
   elasticsearch:
     uris: ${ES_URIS:http://es:9200}
