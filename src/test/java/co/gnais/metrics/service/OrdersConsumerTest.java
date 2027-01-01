@@ -59,4 +59,57 @@ public class OrdersConsumerTest {
 
         Mockito.verifyNoInteractions(repository, operations);
     }
+
+    @Test
+    public void should_not_acknowledge_when_save_fails() {
+        final var repository = Mockito.mock(OrderRepository.class);
+        final var operations = Mockito.mock(ElasticsearchOperations.class);
+        final var indexOps = Mockito.mock(IndexOperations.class);
+        when(operations.indexOps(Order.class)).thenReturn(indexOps);
+        when(indexOps.exists()).thenReturn(true);
+        final var order = new Order("id-3", 44L);
+        Mockito.doThrow(new RuntimeException("ES down")).when(repository).save(order);
+        final var consumer = new OrdersConsumer(repository, operations);
+        final var ack = Mockito.mock(Acknowledgment.class);
+
+        Assertions.assertThrows(RuntimeException.class, () -> consumer.consume(order, ack));
+
+        Mockito.verify(ack, Mockito.never()).acknowledge();
+    }
+
+    @Test
+    public void should_treat_already_exists_index_creation_error_as_benign() {
+        final var repository = Mockito.mock(OrderRepository.class);
+        final var operations = Mockito.mock(ElasticsearchOperations.class);
+        final var indexOps = Mockito.mock(IndexOperations.class);
+        when(operations.indexOps(Order.class)).thenReturn(indexOps);
+        when(indexOps.exists()).thenReturn(false);
+        when(indexOps.create()).thenThrow(new RuntimeException("index_already_exists_exception: [orders]"));
+        final var consumer = new OrdersConsumer(repository, operations);
+        final var order = new Order("id-4", 45L);
+        final var ack = Mockito.mock(Acknowledgment.class);
+
+        consumer.consume(order, ack);
+
+        Mockito.verify(repository).save(order);
+        Mockito.verify(ack).acknowledge();
+    }
+
+    @Test
+    public void should_propagate_non_already_exists_index_creation_error() {
+        final var repository = Mockito.mock(OrderRepository.class);
+        final var operations = Mockito.mock(ElasticsearchOperations.class);
+        final var indexOps = Mockito.mock(IndexOperations.class);
+        when(operations.indexOps(Order.class)).thenReturn(indexOps);
+        when(indexOps.exists()).thenReturn(false);
+        when(indexOps.create()).thenThrow(new RuntimeException("cluster unavailable"));
+        final var consumer = new OrdersConsumer(repository, operations);
+        final var order = new Order("id-5", 46L);
+        final var ack = Mockito.mock(Acknowledgment.class);
+
+        Assertions.assertThrows(RuntimeException.class, () -> consumer.consume(order, ack));
+
+        Mockito.verify(repository, Mockito.never()).save(order);
+        Mockito.verify(ack, Mockito.never()).acknowledge();
+    }
 }

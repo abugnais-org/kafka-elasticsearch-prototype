@@ -34,11 +34,25 @@ public class OrdersConsumer {
             acknowledgment.acknowledge();
         } catch (Exception e) {
             logger.error("Failed to consume order {}: {}", order, e.getMessage(), e);
-            // Do not acknowledge — the DefaultErrorHandler will retry via the
-            // DeadLetterPublishingRecoverer (configured in KafkaConfig) before
-            // sending repeatedly-failing messages to the DLQ topic.
+            // Do not acknowledge here. The configured DefaultErrorHandler retries
+            // per its FixedBackOff policy and only then invokes the
+            // DeadLetterPublishingRecoverer to send the record to the DLQ topic.
             throw new RuntimeException("Failed to consume order", e);
         }
+    }
+
+    private boolean isAlreadyExists(Throwable t) {
+        for (Throwable cur = t; cur != null; cur = cur.getCause()) {
+            var message = cur.getMessage();
+            if (message != null && (message.contains("index_already_exists_exception")
+                    || message.contains("resource_already_exists_exception"))) {
+                return true;
+            }
+            if (cur.getClass().getSimpleName().contains("AlreadyExists")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void ensureIndexExists() {
@@ -48,10 +62,14 @@ public class OrdersConsumer {
                 indexOps.create();
                 logger.info("Created orders index");
             } catch (Exception e) {
-                // Another instance may have created the index concurrently — that is safe.
-                // We cannot reliably catch IndexAlreadyExistsException across Spring Data
-                // Elasticsearch versions, so log and continue.
-                logger.info("Index creation may already exist (concurrent instance): {}", e.getMessage());
+                if (isAlreadyExists(e)) {
+                    // Another instance created the index concurrently — that is safe.
+                    logger.info("Index already exists (concurrent creation), continuing: {}", e.getMessage());
+                } else {
+                    // Real failure (cluster unavailable, bad mapping, permissions...):
+                    // rethrow so the error handler retries/escalates.
+                    throw e;
+                }
             }
         }
     }

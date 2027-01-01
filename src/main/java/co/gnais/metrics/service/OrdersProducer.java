@@ -16,7 +16,7 @@ import java.util.concurrent.TimeoutException;
 public class OrdersProducer {
     private static final Logger logger = LoggerFactory.getLogger(OrdersProducer.class);
 
-    private static final int SEND_TIMEOUT_SECONDS = 10;
+    private static final int SEND_TIMEOUT_SECONDS = 15;
 
     private final KafkaTemplate<String, Order> kafkaTemplate;
     private final String topic;
@@ -43,9 +43,11 @@ public class OrdersProducer {
             throw new IllegalStateException("Failed to send order to Kafka", e);
         } catch (TimeoutException e) {
             logger.error("Timed out sending order {} to topic {} after {}s", order, topic, SEND_TIMEOUT_SECONDS, e);
-            // With idempotence enabled, a timed-out send may still have been appended.
-            // The caller cannot know whether the record was persisted; a client retry
-            // is safe because Kafka deduplicates by producer ID + sequence number.
+            // The outcome is ambiguous: the broker may still append this record.
+            // Idempotence only deduplicates internal producer retries of the same
+            // record; it does NOT deduplicate a client retry, because sendOrder()
+            // mints a new Order/UUID per request. Surface the failure (HTTP 500) and
+            // let the caller decide; cancelling cannot recall an in-flight send.
             future.cancel(true);
             throw new IllegalStateException("Timed out sending order to Kafka (outcome unknown)", e);
         }

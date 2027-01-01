@@ -9,7 +9,9 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -38,5 +40,49 @@ public class OrdersProducerTest {
         final var captor = ArgumentCaptor.forClass(Order.class);
         Mockito.verify(kafkaTemplate).send(eq("orders"), captor.capture());
         Assertions.assertSame(order, captor.getValue());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void should_throw_and_cancel_future_on_timeout() throws Exception {
+        final var kafkaTemplate = Mockito.mock(KafkaTemplate.class);
+        final var future = Mockito.mock(CompletableFuture.class);
+        when(future.get(anyLong(), any(TimeUnit.class))).thenThrow(new TimeoutException("timed out"));
+        when(kafkaTemplate.send(eq("orders"), Mockito.any(Order.class))).thenReturn(future);
+        final var producer = new OrdersProducer(kafkaTemplate, "orders");
+
+        Assertions.assertThrows(IllegalStateException.class, producer::sendOrder);
+
+        Mockito.verify(future).cancel(true);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void should_throw_on_broker_failure() throws Exception {
+        final var kafkaTemplate = Mockito.mock(KafkaTemplate.class);
+        final var future = Mockito.mock(CompletableFuture.class);
+        when(future.get(anyLong(), any(TimeUnit.class)))
+                .thenThrow(new ExecutionException(new RuntimeException("broker down")));
+        when(kafkaTemplate.send(eq("orders"), Mockito.any(Order.class))).thenReturn(future);
+        final var producer = new OrdersProducer(kafkaTemplate, "orders");
+
+        Assertions.assertThrows(IllegalStateException.class, producer::sendOrder);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void should_restore_interrupt_flag_on_interrupted() throws Exception {
+        final var kafkaTemplate = Mockito.mock(KafkaTemplate.class);
+        final var future = Mockito.mock(CompletableFuture.class);
+        when(future.get(anyLong(), any(TimeUnit.class))).thenThrow(new InterruptedException("interrupted"));
+        when(kafkaTemplate.send(eq("orders"), Mockito.any(Order.class))).thenReturn(future);
+        final var producer = new OrdersProducer(kafkaTemplate, "orders");
+
+        try {
+            Assertions.assertThrows(IllegalStateException.class, producer::sendOrder);
+            Assertions.assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted(); // clear flag so other tests are unaffected
+        }
     }
 }
