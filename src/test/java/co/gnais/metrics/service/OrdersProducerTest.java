@@ -86,4 +86,17 @@ public class OrdersProducerTest {
             Thread.interrupted(); // clear flag so other tests are unaffected
         }
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void should_reject_blank_or_oversized_idempotency_key() {
+        final var kafkaTemplate = Mockito.mock(KafkaTemplate.class);
+        final var producer = new OrdersProducer(kafkaTemplate, "orders");
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> producer.sendOrder(""));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> producer.sendOrder("   "));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> producer.sendOrder("x".repeat(513)));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> producer.sendOrder(null));
+        Mockito.verifyNoInteractions(kafkaTemplate);
+    }
 }

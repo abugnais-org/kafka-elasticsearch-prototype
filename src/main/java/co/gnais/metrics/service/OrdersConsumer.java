@@ -5,12 +5,11 @@ import co.gnais.metrics.repository.OrderRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
-
 import org.springframework.kafka.annotation.KafkaListener;
-import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Service;
 
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 public class OrdersConsumer {
@@ -18,30 +17,26 @@ public class OrdersConsumer {
 
     private final OrderRepository orderRepository;
     private final ElasticsearchOperations elasticsearchOperations;
+    // Once the index has been confirmed present, skip the per-message exists() round-trip.
+    private final AtomicBoolean indexEnsured = new AtomicBoolean(false);
 
     public OrdersConsumer(OrderRepository orderRepository, ElasticsearchOperations elasticsearchOperations) {
         this.orderRepository = orderRepository;
         this.elasticsearchOperations = elasticsearchOperations;
     }
 
+    /**
+     * Ack semantics are container-managed ({@code spring.kafka.listener.ack-mode: record}).
+     * On success the container commits the offset after this method returns. On failure
+     * the configured DefaultErrorHandler retries per its FixedBackOff policy and then
+     * invokes the DeadLetterPublishingRecoverer (which commits the recovered offset).
+     */
     @KafkaListener(topics = "${kafka.topic.orders:orders}", groupId = "metrics-consumer")
-    public void consume(Order order, Acknowledgment acknowledgment) {
-        try {
-            Objects.requireNonNull(order, "order consumed from Kafka must not be null");
-            logger.info("Consumed message -> {}", order);
-            ensureIndexExists();
-            orderRepository.save(order);
-        } catch (Exception e) {
-            logger.error("Failed to consume order {}: {}", order, e.getMessage(), e);
-            // Do not acknowledge here. The configured DefaultErrorHandler retries
-            // per its FixedBackOff policy and only then invokes the
-            // DeadLetterPublishingRecoverer to send the record to the DLQ topic.
-            throw new RuntimeException("Failed to consume order", e);
-        }
-        // Acknowledge outside the consumption try-block so a commit failure
-        // (e.g. CommitFailedException after a rebalance) does not trigger a
-        // retry/DLQ entry for an order already saved to Elasticsearch.
-        acknowledgment.acknowledge();
+    public void consume(Order order) {
+        Objects.requireNonNull(order, "order consumed from Kafka must not be null");
+        logger.info("Consumed message -> {}", order);
+        ensureIndexExists();
+        orderRepository.save(order);
     }
 
     private boolean isAlreadyExists(Throwable t) {
@@ -59,20 +54,27 @@ public class OrdersConsumer {
     }
 
     private void ensureIndexExists() {
+        if (indexEnsured.get()) {
+            return;
+        }
         final var indexOps = elasticsearchOperations.indexOps(Order.class);
-        if (!indexOps.exists()) {
-            try {
-                indexOps.create();
-                logger.info("Created orders index");
-            } catch (Exception e) {
-                if (isAlreadyExists(e)) {
-                    // Another instance created the index concurrently — that is safe.
-                    logger.info("Index already exists (concurrent creation), continuing: {}", e.getMessage());
-                } else {
-                    // Real failure (cluster unavailable, bad mapping, permissions...):
-                    // rethrow so the error handler retries/escalates.
-                    throw e;
-                }
+        if (indexOps.exists()) {
+            indexEnsured.set(true);
+            return;
+        }
+        try {
+            indexOps.create();
+            logger.info("Created orders index");
+            indexEnsured.set(true);
+        } catch (Exception e) {
+            if (isAlreadyExists(e)) {
+                // Another instance created the index concurrently — that is safe.
+                logger.info("Index already exists (concurrent creation), continuing: {}", e.getMessage());
+                indexEnsured.set(true);
+            } else {
+                // Real failure (cluster unavailable, bad mapping, permissions...):
+                // rethrow so the error handler retries/escalates.
+                throw e;
             }
         }
     }

@@ -53,14 +53,25 @@ public class OrdersControllerTest {
     }
 
     @Test
-    public void post_orders_uses_idempotency_key_header_as_order_id() throws Exception {
-        when(producer.sendOrder("client-key-1")).thenReturn(new Order("client-key-1", 789L));
+    public void post_orders_uses_namespaced_hash_of_idempotency_key_as_order_id() throws Exception {
+        String expectedId = OrdersController.namespacedOrderId("client-key-1");
+        when(producer.sendOrder(expectedId)).thenReturn(new Order(expectedId, 789L));
 
         mockMvc.perform(post("/orders/").header("Idempotency-Key", "client-key-1"))
                 .andExpect(status().isAccepted())
-                .andExpect(jsonPath("$.id").value("client-key-1"));
+                .andExpect(jsonPath("$.id").value(expectedId));
 
-        Mockito.verify(producer).sendOrder("client-key-1");
+        Mockito.verify(producer).sendOrder(expectedId);
+    }
+
+    @Test
+    public void namespaced_order_id_is_deterministic_and_namespaced() {
+        String a = OrdersController.namespacedOrderId("key-a");
+        String b = OrdersController.namespacedOrderId("key-a");
+        String c = OrdersController.namespacedOrderId("key-b");
+        Assertions.assertEquals(a, b);
+        Assertions.assertNotEquals(a, c);
+        Assertions.assertTrue(a.startsWith("idem-"));
     }
 
     @Test

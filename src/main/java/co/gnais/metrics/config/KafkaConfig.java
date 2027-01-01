@@ -7,6 +7,7 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
@@ -33,8 +34,8 @@ import java.util.Map;
  * partition can make progress instead of being stalled by a poison-pill message.
  *
  * Notes:
- * - {@code setCommitRecovered(true)} commits the offset of a DLQ-recovered record
- *   so it is not redelivered (and re-published to the DLQ) on restart.
+ * - Listener ack-mode is container-managed ({@code record}); recovered offsets are
+ *   committed by the container ({@code setCommitRecovered(true)}).
  * - A dedicated DLQ producer with {@link DlqSerializer} is used so both raw
  *   {@code byte[]} payloads (deserialization failures) and {@code Order} payloads
  *   can be published.
@@ -46,22 +47,56 @@ public class KafkaConfig {
 
     private static final Logger logger = LoggerFactory.getLogger(KafkaConfig.class);
 
-    @Value("${kafka.topic.orders:orders}")
-    private String ordersTopic;
+    private final String ordersTopic;
+    private final int dlqPartitions;
+    private final int dlqReplicas;
+
+    public KafkaConfig(
+            @Value("${kafka.topic.orders:orders}") String ordersTopic,
+            @Value("${kafka.dlq.partitions:1}") int dlqPartitions,
+            @Value("${kafka.dlq.replicas:-1}") int dlqReplicas) {
+        this.ordersTopic = ordersTopic;
+        this.dlqPartitions = dlqPartitions;
+        this.dlqReplicas = dlqReplicas;
+    }
+
+    /**
+     * Owns the dedicated DLQ producer and closes it on context shutdown.
+     */
+    public static class DlqPublisher implements DisposableBean {
+        private final DefaultKafkaProducerFactory<String, Object> producerFactory;
+        private final KafkaTemplate<String, Object> kafkaTemplate;
+
+        public DlqPublisher(Map<String, Object> producerProps) {
+            this.producerFactory = new DefaultKafkaProducerFactory<>(producerProps);
+            this.kafkaTemplate = new KafkaTemplate<>(producerFactory);
+        }
+
+        public KafkaTemplate<String, Object> template() {
+            return kafkaTemplate;
+        }
+
+        @Override
+        public void destroy() {
+            producerFactory.destroy();
+        }
+    }
 
     @Bean
-    public CommonErrorHandler errorHandler(
-            KafkaProperties kafkaProperties,
-            ObjectProvider<SslBundles> sslBundles) {
-        String dlqTopic = ordersTopic + "-dlq";
-
-        Map<String, Object> producerProps = kafkaProperties.buildProducerProperties(sslBundles.getIfAvailable());
+    public DlqPublisher dlqPublisher(KafkaProperties kafkaProperties,
+                                     ObjectProvider<SslBundles> sslBundles) {
+        Map<String, Object> producerProps =
+                kafkaProperties.buildProducerProperties(sslBundles.getIfAvailable());
         producerProps.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         producerProps.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, DlqSerializer.class);
-        KafkaTemplate<String, Object> dlqTemplate =
-                new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(producerProps));
+        return new DlqPublisher(producerProps);
+    }
 
-        DeadLetterPublishingRecoverer dlqr = new DeadLetterPublishingRecoverer(dlqTemplate,
+    @Bean
+    public CommonErrorHandler errorHandler(DlqPublisher dlqPublisher) {
+        String dlqTopic = ordersTopic + "-dlq";
+
+        DeadLetterPublishingRecoverer dlqr = new DeadLetterPublishingRecoverer(dlqPublisher.template(),
                 (ConsumerRecord<?, ?> record, Exception exception) ->
                         new TopicPartition(dlqTopic, org.apache.kafka.clients.producer.RecordMetadata.UNKNOWN_PARTITION));
         // Surface a failed DLQ publish as an exception instead of silently continuing.
@@ -80,13 +115,15 @@ public class KafkaConfig {
 
     /**
      * Declaratively provision the DLQ topic (so DLQ publishing does not depend on
-     * broker-side auto topic creation).
+     * broker-side auto topic creation). Replicas default to the broker default when
+     * {@code kafka.dlq.replicas} is not set.
      */
     @Bean
     public org.apache.kafka.clients.admin.NewTopic ordersDlqTopic() {
-        return TopicBuilder.name(ordersTopic + "-dlq")
-                .partitions(1)
-                .replicas(1)
-                .build();
+        var builder = TopicBuilder.name(ordersTopic + "-dlq").partitions(dlqPartitions);
+        if (dlqReplicas > 0) {
+            builder.replicas(dlqReplicas);
+        }
+        return builder.build();
     }
 }

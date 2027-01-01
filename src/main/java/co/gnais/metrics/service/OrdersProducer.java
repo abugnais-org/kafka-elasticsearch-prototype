@@ -31,12 +31,19 @@ public class OrdersProducer {
         return sendOrder(UUID.randomUUID().toString());
     }
 
+    private static final int MAX_ID_BYTES = 512;
+
     /**
      * Produce an order using {@code idempotencyKey} as the order id. Callers that
      * retry the HTTP request with the same key reuse the same document id, so the
      * Elasticsearch {@code save} overwrites rather than duplicating the order.
      */
     public Order sendOrder(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()
+                || idempotencyKey.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_ID_BYTES) {
+            throw new IllegalArgumentException(
+                    "idempotencyKey must be non-blank and at most " + MAX_ID_BYTES + " bytes");
+        }
         final var order = new Order(idempotencyKey, System.currentTimeMillis());
         logger.info("Producing order {} to topic {}", order, topic);
         // Use the order id as the record key so retries sharing an Idempotency-Key
