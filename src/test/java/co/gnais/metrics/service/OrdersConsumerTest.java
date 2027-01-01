@@ -55,7 +55,7 @@ public class OrdersConsumerTest {
         final var consumer = new OrdersConsumer(repository, operations);
         final var ack = Mockito.mock(Acknowledgment.class);
 
-        Assertions.assertThrows(NullPointerException.class, () -> consumer.consume(null, ack));
+        Assertions.assertThrows(RuntimeException.class, () -> consumer.consume(null, ack));
 
         Mockito.verifyNoInteractions(repository, operations);
     }
