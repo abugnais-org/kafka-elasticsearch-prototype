@@ -39,7 +39,9 @@ public class OrdersProducer {
     public Order sendOrder(String idempotencyKey) {
         final var order = new Order(idempotencyKey, System.currentTimeMillis());
         logger.info("Producing order {} to topic {}", order, topic);
-        final var future = kafkaTemplate.send(topic, order);
+        // Use the order id as the record key so retries sharing an Idempotency-Key
+        // are ordered on the same partition and the topic is compaction-friendly.
+        final var future = kafkaTemplate.send(topic, order.getId(), order);
         try {
             final var result = future.get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             logger.debug("Order {} sent to topic {} (offset={})", order, topic, result.getRecordMetadata().offset());

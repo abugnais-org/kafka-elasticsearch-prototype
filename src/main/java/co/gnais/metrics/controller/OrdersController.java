@@ -31,9 +31,16 @@ public class OrdersController {
         return StreamSupport.stream(orderRepository.findAll().spliterator(), false).toList();
     }
 
+    private static final int MAX_IDEMPOTENCY_KEY_BYTES = 512;
+
     @PostMapping({"", "/"})
     public ResponseEntity<Order> produce(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        if (idempotencyKey != null && idempotencyKey.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+                > MAX_IDEMPOTENCY_KEY_BYTES) {
+            // Elasticsearch rejects document _id values longer than 512 bytes.
+            return ResponseEntity.badRequest().build();
+        }
         final var order = (idempotencyKey == null || idempotencyKey.isBlank())
                 ? ordersProducer.sendOrder()
                 : ordersProducer.sendOrder(idempotencyKey);

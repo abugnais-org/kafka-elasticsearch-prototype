@@ -62,4 +62,15 @@ public class OrdersControllerTest {
 
         Mockito.verify(producer).sendOrder("client-key-1");
     }
+
+    @Test
+    public void post_orders_rejects_oversized_idempotency_key() throws Exception {
+        String tooLong = "x".repeat(513);
+
+        mockMvc.perform(post("/orders/").header("Idempotency-Key", tooLong))
+                .andExpect(status().isBadRequest());
+
+        Mockito.verify(producer, Mockito.never()).sendOrder(Mockito.anyString());
+        Mockito.verify(producer, Mockito.never()).sendOrder();
+    }
 }

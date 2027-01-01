@@ -15,6 +15,7 @@ import java.util.concurrent.TimeoutException;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
@@ -30,7 +31,7 @@ public class OrdersProducerTest {
         when(future.get(anyLong(), any(TimeUnit.class))).thenReturn(result);
         when(result.getRecordMetadata()).thenReturn(metadata);
         when(metadata.offset()).thenReturn(42L);
-        when(kafkaTemplate.send(eq("orders"), Mockito.any(Order.class))).thenReturn(future);
+        when(kafkaTemplate.send(eq("orders"), Mockito.anyString(), Mockito.any(Order.class))).thenReturn(future);
         final var producer = new OrdersProducer(kafkaTemplate, "orders");
 
         final var order = producer.sendOrder();
@@ -38,7 +39,7 @@ public class OrdersProducerTest {
         Assertions.assertNotNull(order.getId());
         Assertions.assertTrue(order.getTimestamp() > 0);
         final var captor = ArgumentCaptor.forClass(Order.class);
-        Mockito.verify(kafkaTemplate).send(eq("orders"), captor.capture());
+        Mockito.verify(kafkaTemplate).send(eq("orders"), anyString(), captor.capture());
         Assertions.assertSame(order, captor.getValue());
     }
 
@@ -48,7 +49,7 @@ public class OrdersProducerTest {
         final var kafkaTemplate = Mockito.mock(KafkaTemplate.class);
         final var future = Mockito.mock(CompletableFuture.class);
         when(future.get(anyLong(), any(TimeUnit.class))).thenThrow(new TimeoutException("timed out"));
-        when(kafkaTemplate.send(eq("orders"), Mockito.any(Order.class))).thenReturn(future);
+        when(kafkaTemplate.send(eq("orders"), Mockito.anyString(), Mockito.any(Order.class))).thenReturn(future);
         final var producer = new OrdersProducer(kafkaTemplate, "orders");
 
         Assertions.assertThrows(IllegalStateException.class, producer::sendOrder);
@@ -63,7 +64,7 @@ public class OrdersProducerTest {
         final var future = Mockito.mock(CompletableFuture.class);
         when(future.get(anyLong(), any(TimeUnit.class)))
                 .thenThrow(new ExecutionException(new RuntimeException("broker down")));
-        when(kafkaTemplate.send(eq("orders"), Mockito.any(Order.class))).thenReturn(future);
+        when(kafkaTemplate.send(eq("orders"), Mockito.anyString(), Mockito.any(Order.class))).thenReturn(future);
         final var producer = new OrdersProducer(kafkaTemplate, "orders");
 
         Assertions.assertThrows(IllegalStateException.class, producer::sendOrder);
@@ -75,7 +76,7 @@ public class OrdersProducerTest {
         final var kafkaTemplate = Mockito.mock(KafkaTemplate.class);
         final var future = Mockito.mock(CompletableFuture.class);
         when(future.get(anyLong(), any(TimeUnit.class))).thenThrow(new InterruptedException("interrupted"));
-        when(kafkaTemplate.send(eq("orders"), Mockito.any(Order.class))).thenReturn(future);
+        when(kafkaTemplate.send(eq("orders"), Mockito.anyString(), Mockito.any(Order.class))).thenReturn(future);
         final var producer = new OrdersProducer(kafkaTemplate, "orders");
 
         try {

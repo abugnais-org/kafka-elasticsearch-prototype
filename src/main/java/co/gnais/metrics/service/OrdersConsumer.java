@@ -31,7 +31,6 @@ public class OrdersConsumer {
             logger.info("Consumed message -> {}", order);
             ensureIndexExists();
             orderRepository.save(order);
-            acknowledgment.acknowledge();
         } catch (Exception e) {
             logger.error("Failed to consume order {}: {}", order, e.getMessage(), e);
             // Do not acknowledge here. The configured DefaultErrorHandler retries
@@ -39,6 +38,10 @@ public class OrdersConsumer {
             // DeadLetterPublishingRecoverer to send the record to the DLQ topic.
             throw new RuntimeException("Failed to consume order", e);
         }
+        // Acknowledge outside the consumption try-block so a commit failure
+        // (e.g. CommitFailedException after a rebalance) does not trigger a
+        // retry/DLQ entry for an order already saved to Elasticsearch.
+        acknowledgment.acknowledge();
     }
 
     private boolean isAlreadyExists(Throwable t) {
